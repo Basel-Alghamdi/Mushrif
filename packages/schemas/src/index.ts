@@ -146,7 +146,8 @@ export const VISIT_TYPES = ["زيارة صفية", "زيارة إشرافية", 
 // restored or they are moved. A folder with a `parent` is a sub-folder: it opens from its parent, which may still hold
 // files of its own. The lists below are what every member starts with.
 export type FolderKind = "files" | "schools";
-export type FolderDef = { key: string; label: string; parent?: string | null; kind?: FolderKind; id?: string };
+/** `own`: she added it herself (she may rename and delete it; رئيسة النطاق's folders she may not). */
+export type FolderDef = { key: string; label: string; parent?: string | null; kind?: FolderKind; id?: string; own?: boolean };
 export type FolderScope = "member" | "school";
 /**
  * `member`: her own folders · `school`: the folders each of her schools opens (live ones, in order).

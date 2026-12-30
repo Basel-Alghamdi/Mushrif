@@ -4,9 +4,9 @@ import type { FolderScope } from "@rasd/schemas";
 import { auditContext, auditMany, type AuditEntry } from "../audit.js";
 import { requireHead, requireMember, type Actor, type AppEnv } from "../auth.js";
 import { sql, type Sql } from "../db.js";
-import { invalid, notFound, ok } from "../errors.js";
+import { ApiError, invalid, notFound, ok } from "../errors.js";
 import {
-  applyOp, draftChanged, draftLayout, filesLeaving, loadFileCounts, loadLayouts, newFolderKey, openDrafts, saveDrafts, syncScope,
+  applyOp, applyOwnOp, draftChanged, draftLayout, filesLeaving, loadFileCounts, loadLayouts, newFolderKey, openDrafts, saveDrafts, syncScope,
   type FolderOp, type SyncDiff,
 } from "../folders.js";
 import { memberInDistrict } from "../ownership.js";
@@ -69,11 +69,11 @@ function readScopes(value: unknown): FolderScope[] {
  * same member (two tabs, or the page and the assistant) never interleave. A member outside her district is not found.
  * (`no key update`: her own writes, which only reference the cluster row, need not wait for the edit.)
  */
-async function lockMembers(tx: Sql, head: Actor, memberIds: "all" | string[]) {
+async function lockMembers(tx: Sql, actor: Actor, memberIds: "all" | string[]) {
   const rows = await tx`
     select p.id as member_id, p.name, c.id as cluster_id, now() as now
     from clusters c join profiles p on p.id = c.member_id
-    where c.district_id = ${head.districtId} and p.deleted_at is null
+    where c.district_id = ${actor.districtId} and p.deleted_at is null
       ${memberIds === "all" ? tx`` : tx`and p.id = any(${tx.array(memberIds)}::uuid[])`}
     order by c.id
     for no key update of c`;
@@ -106,11 +106,31 @@ async function editing<T>(dryRun: boolean, edit: (tx: postgres.TransactionSql) =
 const folderAudit = (clusterId: string, after: Record<string, unknown>): AuditEntry =>
   ({ action: "update", entity: "folders", entityId: clusterId, clusterId, after });
 
-/** ملف الإنجاز folders: the head edits members' folders (one or many at once); members read theirs. */
+/** ملف الإنجاز folders: the head edits members' folders (one or many at once); a member reads hers and adds her own. */
 export function folderRoutes(app: Hono<AppEnv>) {
   app.get("/cluster/me/folders", async c => {
     const { clusterId } = requireMember(c);
     return c.json(ok((await loadLayouts(sql, [clusterId])).get(clusterId)));
+  });
+
+  // Her own folders beside رئيسة النطاق's: add (also a sub-folder), rename, delete, restore. Answers with her folders now.
+  app.post("/cluster/me/folders", async c => {
+    const member = requireMember(c);
+    const body = await readBody(c);
+    const op = readOp(body.op);
+    if (op.type !== "add" && op.type !== "rename" && op.type !== "delete" && op.type !== "restore") throw invalid({ op: "العملية غير معروفة" });
+    const scope = readScope(body.scope, op);
+    const layout = await sql.begin(async tx => {
+      const { now } = await lockMembers(tx, member, [member.id]);
+      const draft = (await openDrafts(tx, [member.clusterId], now)).get(member.clusterId)!;
+      const outcome = applyOwnOp(draft, scope, op);
+      if ("skipped" in outcome) throw new ApiError(422, "FOLDER_REFUSED", outcome.skipped);
+      const label = scope === "school" ? `${outcome.done} — مجلدات المدارس` : outcome.done;
+      await saveDrafts(tx, [draft]);
+      await auditMany(tx, auditContext(c), [folderAudit(member.clusterId, { op: op.type, scope, key: op.key, label })]);
+      return draftLayout(draft);
+    });
+    return c.json(ok({ key: op.key, layout }));
   });
 
   app.get("/district/members/:memberId/folders", async c => {

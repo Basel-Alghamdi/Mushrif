@@ -23,6 +23,7 @@ describe("migrations since the core schema", () => {
     const rows = await api.sql`select version from supabase_migrations.schema_migrations order by version`;
     assert.deepEqual(rows.map(row => row.version), [
       "20260927120000", "20261004120000", "20261006120000", "20261014120000", "20261015120000", "20261017120000", "20261017120100", "20261017120200",
+      "20261230120000",
     ]);
   });
 

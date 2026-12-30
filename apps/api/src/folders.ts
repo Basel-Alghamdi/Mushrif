@@ -67,6 +67,8 @@ export async function ensureFolders(db: Sql, clusterIds: string[]) {
 type Folder = {
   id: string; clusterId: string; scope: FolderScope; key: string; label: string; parentKey: string | null; kind: FolderKind;
   sortOrder: number; createdAt: Date; deletedAt: Date | null;
+  /** She added it herself. */
+  own: boolean;
 };
 
 /** One member's folders being edited in memory. `saved` is each row as the database has it (no entry: a new row). */
@@ -90,7 +92,7 @@ export async function openDrafts(tx: Sql, clusterIds: string[], now: Date) {
   return new Map(clusterIds.map(clusterId => {
     const folders: Folder[] = (rows.get(clusterId) ?? []).map(row => ({
       id: String(row.id), clusterId, scope: row.scope, key: row.key, label: row.label, parentKey: row.parentKey ?? null, kind: row.kind,
-      sortOrder: Number(row.sortOrder), createdAt: row.createdAt, deletedAt: row.deletedAt ?? null,
+      sortOrder: Number(row.sortOrder), createdAt: row.createdAt, deletedAt: row.deletedAt ?? null, own: Boolean(row.own),
     }));
     const draft: Draft = { clusterId, folders, saved: new Map(folders.map(folder => [folder.id, stateOf(folder)])), now };
     return [clusterId, draft];
@@ -156,13 +158,38 @@ const SAME_NAME = "عندها مجلد بهذا الاسم في المكان ن�
  * Applies one edit to a member's folders (in one scope). An added folder gets the op's key — the same in every member of
  * the edit. A sub-folder's parent must be one of her live top-level folders that holds files (one level only).
  */
-export function applyOp(draft: Draft, scope: FolderScope, op: FolderOp): Outcome {
-  const outcome = apply(draft, scope, op);
+export function applyOp(draft: Draft, scope: FolderScope, op: FolderOp, own = false): Outcome {
+  const outcome = apply(draft, scope, op, own);
   if ("done" in outcome) renumber(draft, scope);
   return outcome;
 }
 
-function apply(draft: Draft, scope: FolderScope, op: FolderOp): Outcome {
+/** What a member may do to her own folders. */
+export type OwnFolderOp = Extract<FolderOp, { type: "add" | "rename" | "delete" | "restore" }>;
+
+/** The same reasons, said to her instead of about her. */
+const TO_HER: Record<string, string> = { [MISSING]: "هذا المجلد لم يعد موجوداً", [SAME_NAME]: "عندك مجلد بهذا الاسم في المكان نفسه" };
+
+/**
+ * Applies a member's edit to her folders: she adds folders (also inside رئيسة النطاق's), and renames, deletes and
+ * restores only those she added. Nothing she does removes or brings back a folder of رئيسة النطاق.
+ */
+export function applyOwnOp(draft: Draft, scope: FolderScope, op: OwnFolderOp): Outcome {
+  if (op.type !== "add") {
+    const folder = findFolder(draft, scope, op.key);
+    if (folder && !folder.own) return { skipped: "هذا المجلد من رئيسة النطاق — يمكنك تعديل المجلدات التي أضفتِها فقط" };
+    if (folder && op.type === "delete" && childrenOf(draft, folder).some(child => !child.deletedAt && !child.own)) {
+      return { skipped: "فيه مجلد أضافته رئيسة النطاق فلا يمكن حذفه" };
+    }
+    if (folder?.parentKey && op.type === "restore" && findFolder(draft, scope, folder.parentKey)?.deletedAt) {
+      return { skipped: "المجلد الذي كان فيه محذوف" };
+    }
+  }
+  const outcome = applyOp(draft, scope, op, true);
+  return "skipped" in outcome ? { skipped: TO_HER[outcome.skipped] ?? outcome.skipped } : outcome;
+}
+
+function apply(draft: Draft, scope: FolderScope, op: FolderOp, own: boolean): Outcome {
   const live = (key: string) => { const folder = findFolder(draft, scope, key); return folder && !folder.deletedAt ? folder : undefined; };
   const siblings = (parentKey: string | null) => inScope(draft, scope).filter(folder => folder.parentKey === parentKey);
   const nameTaken = (parentKey: string | null, label: string, except?: Folder) =>
@@ -181,7 +208,7 @@ function apply(draft: Draft, scope: FolderScope, op: FolderOp): Outcome {
       const after = op.afterKey ? siblings(parentKey).find(folder => folder.key === op.afterKey && !folder.deletedAt) : undefined;
       draft.folders.push({
         id: randomUUID(), clusterId: draft.clusterId, scope, key: op.key, label: op.label, parentKey, kind: "files",
-        sortOrder: after ? after.sortOrder + 0.5 : lastAmong(siblings(parentKey)), createdAt: draft.now, deletedAt: null,
+        sortOrder: after ? after.sortOrder + 0.5 : lastAmong(siblings(parentKey)), createdAt: draft.now, deletedAt: null, own,
       });
       return { done: `إضافة «${op.label}»` };
     }
@@ -248,25 +275,32 @@ export type SyncDiff = { added: string[]; renamed: string[]; removed: string[]; 
 /**
  * Makes one scope of a member's folders exactly the source's live folders: same keys, labels, sub-folders and order, and
  * «مدارس المشرفة» shown or hidden like hers. Her folders the source does not have are removed (files wait in «غير مصنّفة»).
+ * Folders a member added herself are outside this: hers stay (moving up to the top level if their parent is removed), and
+ * the source's own are not copied.
  */
 export function syncScope(draft: Draft, source: Draft, scope: FolderScope, diff: SyncDiff) {
-  const wanted = inScope(source, scope).filter(folder => !folder.deletedAt).sort(bySortOrder);
+  const wanted = inScope(source, scope).filter(folder => !folder.deletedAt && !folder.own).sort(bySortOrder);
   const keys = new Set(wanted.map(folder => folder.key));
+  // A folder رئيسة النطاق put inside one of the source's own folders is copied to the top level.
+  const parentIn = (model: Folder) => (model.parentKey && keys.has(model.parentKey) ? model.parentKey : null);
   for (const folder of inScope(draft, scope)) {
     if (keys.has(folder.key)) continue;
-    if (!folder.deletedAt) { folder.deletedAt = draft.now; diff.removed.push(folder.label); }
+    if (folder.own) {
+      const parent = folder.parentKey ? findFolder(draft, scope, folder.parentKey) : undefined;
+      if (!folder.deletedAt && parent && !parent.own && !keys.has(parent.key)) folder.parentKey = null;
+    } else if (!folder.deletedAt) { folder.deletedAt = draft.now; diff.removed.push(folder.label); }
     folder.sortOrder += wanted.length; // after the source's folders, in the order they had
   }
   wanted.forEach((model, sortOrder) => {
     const folder = findFolder(draft, scope, model.key);
     if (!folder) {
-      draft.folders.push({ ...model, id: randomUUID(), clusterId: draft.clusterId, sortOrder, createdAt: draft.now });
+      draft.folders.push({ ...model, parentKey: parentIn(model), id: randomUUID(), clusterId: draft.clusterId, sortOrder, createdAt: draft.now });
       diff.added.push(model.label);
       return;
     }
     if (folder.deletedAt) diff.restored.push(model.label);
     else if (folder.label !== model.label) diff.renamed.push(`${folder.label} ← ${model.label}`);
-    Object.assign(folder, { label: model.label, parentKey: model.parentKey, sortOrder, deletedAt: null });
+    Object.assign(folder, { label: model.label, parentKey: parentIn(model), sortOrder, deletedAt: null });
   });
   renumber(draft, scope);
 }
@@ -288,8 +322,8 @@ export async function saveDrafts(tx: Sql, drafts: Draft[]) {
   const changed = drafts.flatMap(draft => draft.folders.filter(folder => draft.saved.has(folder.id) && draft.saved.get(folder.id) !== stateOf(folder)));
   const column = (value: (folder: Folder) => string | number | null) => tx.array(changed.map(value) as string[]);
   await Promise.all([
-    added.length ? tx`insert into folders ${tx(added.map(({ id, clusterId, scope, key, label, parentKey, kind, sortOrder }) =>
-      ({ id, clusterId, scope, key, label, parentKey, kind, sortOrder })))}` : null,
+    added.length ? tx`insert into folders ${tx(added.map(({ id, clusterId, scope, key, label, parentKey, kind, sortOrder, own }) =>
+      ({ id, clusterId, scope, key, label, parentKey, kind, sortOrder, own })))}` : null,
     changed.length ? tx`
       update folders f set label = v.label, parent_key = v.parent_key, sort_order = v.sort_order, deleted_at = v.deleted_at
       from unnest(

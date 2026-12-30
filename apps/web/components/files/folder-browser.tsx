@@ -6,19 +6,25 @@
 // cannot reach (never filed, its folder removed, its school deleted) waits in «غير مصنّفة» until it is moved.
 import {
   folderFamily, folderLabel, folderParent, folderTitle, isFileFolder, schoolsEntry, subfoldersOf, topFolders,
-  type DocumentInfo, type DocumentKind, type DocumentPlacement, type FolderDef, type FolderLayout,
+  type DocumentInfo, type DocumentKind, type DocumentPlacement, type FolderDef, type FolderLayout, type FolderScope,
 } from "@rasd/schemas";
 import {
-  ChevronLeft, CircleAlert, File, FileAudio, FileImage, FileSpreadsheet, FileText, Folder, FolderInput, FolderOpen, LoaderCircle, School, Trash2,
-  Upload, type LucideIcon,
+  ChevronLeft, CircleAlert, File, FileAudio, FileImage, FileSpreadsheet, FileText, Folder, FolderInput, FolderOpen, FolderPlus,
+  LoaderCircle, Pencil, School, Trash2, Upload, type LucideIcon,
 } from "lucide-react";
-import { DragEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { DragEvent, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { errorText } from "../../lib/api";
 import { counted, relativeTime } from "../../lib/format";
 
 /** {} = her folders · {folder: <«مدارس المشرفة» key>} = her schools · {schoolId} = a school · + folder = a folder · {folder: "unsorted"}. */
 export type FolderLocation = { folder?: string; schoolId?: string };
 export const UNSORTED = "unsorted";
+
+/** A member's edit of the folders she adds herself (POST /cluster/me/folders). */
+export type OwnFolderOp =
+  | { type: "add"; label: string; parentKey: string | null }
+  | { type: "rename"; key: string; label: string }
+  | { type: "delete" | "restore"; key: string };
 
 type SchoolRef = { id: string; name: string };
 type Props = {
@@ -33,6 +39,8 @@ type Props = {
   onOpen: (document: DocumentInfo) => void;
   /** Shown in «مدارس المشرفة» when she has no schools yet. */
   noSchools?: ReactNode;
+  /** Given to a member only: she adds folders, and renames and deletes those she added. */
+  onFolder?: (op: OwnFolderOp, scope: FolderScope) => Promise<void>;
   /** Beside the path (the head's «تعديل المجلدات»). */
   actions?: ReactNode;
 };
@@ -94,7 +102,7 @@ function useCanDrop() {
   return can;
 }
 
-export function FolderBrowser({ documents, schools, folders, location, onNavigate, onUpload, onMove, onRemove, onOpen, noSchools, actions }: Props) {
+export function FolderBrowser({ documents, schools, folders, location, onNavigate, onUpload, onMove, onRemove, onOpen, onFolder, noSchools, actions }: Props) {
   const schoolIds = useMemo(() => new Set(schools.map(school => school.id)), [schools]);
   const list = documents ?? [];
   const unsorted = list.filter(document => !isSorted(document, folders, schoolIds));
@@ -122,6 +130,13 @@ export function FolderBrowser({ documents, schools, folders, location, onNavigat
     crumbs.push({ label: folderLabel(folders, location.folder, inSchools), to: location });
   }
 
+  const scope: FolderScope = inSchools ? "school" : "member";
+  /** «٣ ملفات», and who added the folder when it is not one of رئيسة النطاق's. */
+  const tileMeta = (folder: FolderDef, files: number) => [filesCount(files), folder.own ? (onFolder ? "أضفتِه أنتِ" : "أضافته المشرفة") : ""].filter(Boolean).join(" · ");
+  const newFolder = (parentKey: string | null, label: string, note?: string) => onFolder && (
+    <NewFolder key={`${scope}|${parentKey ?? ""}`} label={label} note={note} onAdd={name => onFolder({ type: "add", label: name, parentKey }, scope)} />
+  );
+
   // A place that is gone (an old link, or رئيسة النطاق changed the folders while the page was open): its files are unsorted.
   const gone = (text: string) => (
     <div className="fb-gone">
@@ -139,7 +154,7 @@ export function FolderBrowser({ documents, schools, folders, location, onNavigat
   } else if (location.folder === UNSORTED) {
     body = (
       <>
-        <p className="fb-note">ملفات من مجلدات حذفتها رئيسة النطاق، أو لم تُحفظ في مجلد بعد.</p>
+        <p className="fb-note">ملفات من مجلدات محذوفة، أو لم تُحفظ في مجلد بعد.</p>
         <UnsortedFiles documents={unsorted} layout={folders} schools={schools} onMove={onMove} onRemove={onRemove} onOpen={onOpen} />
       </>
     );
@@ -152,28 +167,42 @@ export function FolderBrowser({ documents, schools, folders, location, onNavigat
   } else if (location.folder && location.folder !== entry?.key) {
     const placement = { folder: location.folder, schoolId: location.schoolId ?? null };
     const subfolders = subfoldersOf(folders, placement.folder, inSchools);
+    const folder = folders[scope].find(item => item.key === placement.folder)!;
+    const files = inFamily(folder.key, placement.schoolId).length;
     body = (
       <>
+        {onFolder && folder.own && (
+          <OwnFolderTools key={folder.key} folder={folder} files={files} everySchool={inSchools}
+            onRename={label => onFolder({ type: "rename", key: folder.key, label }, scope)}
+            onDelete={async () => {
+              await onFolder({ type: "delete", key: folder.key }, scope);
+              onNavigate({ schoolId: location.schoolId, folder: folder.parent ?? undefined });
+            }} />
+        )}
         {subfolders.length > 0 && (
           <div className="fb-grid">
             {subfolders.map(folder => (
-              <Tile key={folder.key} label={folder.label} meta={filesCount(inFolder(folder.key, placement.schoolId).length)}
+              <Tile key={folder.key} label={folder.label} meta={tileMeta(folder, inFolder(folder.key, placement.schoolId).length)}
                 onClick={() => onNavigate({ schoolId: location.schoolId, folder: folder.key })} />
             ))}
           </div>
         )}
+        {!folder.parent && newFolder(folder.key, "مجلد فرعي جديد", inSchools ? EVERY_SCHOOL : undefined)}
         <FolderFiles placement={placement} documents={inFolder(placement.folder, placement.schoolId)} layout={folders} schools={schools}
           onUpload={onUpload} onMove={onMove} onRemove={onRemove} onOpen={onOpen} empty={subfolders.length > 0} />
       </>
     );
   } else if (inSchools) {
     body = (
-      <div className="fb-grid">
-        {topFolders(folders, true).map(folder => (
-          <Tile key={folder.key} label={folder.label} meta={filesCount(inFamily(folder.key, location.schoolId!).length)}
-            onClick={() => onNavigate({ schoolId: location.schoolId, folder: folder.key })} />
-        ))}
-      </div>
+      <>
+        <div className="fb-grid">
+          {topFolders(folders, true).map(folder => (
+            <Tile key={folder.key} label={folder.label} meta={tileMeta(folder, inFamily(folder.key, location.schoolId!).length)}
+              onClick={() => onNavigate({ schoolId: location.schoolId, folder: folder.key })} />
+          ))}
+        </div>
+        {newFolder(null, "مجلد جديد", EVERY_SCHOOL)}
+      </>
     );
   } else if (location.folder) { // her «مدارس المشرفة»
     body = schools.length ? (
@@ -185,17 +214,20 @@ export function FolderBrowser({ documents, schools, folders, location, onNavigat
     ) : (noSchools ?? <p className="fb-note">لا توجد مدارس بعد.</p>);
   } else {
     body = (
-      <div className="fb-grid">
-        {topFolders(folders, false).map(folder => folder === entry ? (
-          <Tile key={folder.key} icon={School} label={folder.label} meta={schools.length ? counted(schools.length, SCHOOLS) : "لا توجد مدارس بعد"}
-            onClick={() => onNavigate({ folder: folder.key })} />
-        ) : (
-          <Tile key={folder.key} label={folder.label} meta={filesCount(inFamily(folder.key, null).length)} onClick={() => onNavigate({ folder: folder.key })} />
-        ))}
-        {unsorted.length > 0 && (
-          <Tile icon={CircleAlert} tone="warn" label="غير مصنّفة" meta={`${counted(unsorted.length, FILES)} بلا مجلد`} onClick={() => onNavigate({ folder: UNSORTED })} />
-        )}
-      </div>
+      <>
+        <div className="fb-grid">
+          {topFolders(folders, false).map(folder => folder === entry ? (
+            <Tile key={folder.key} icon={School} label={folder.label} meta={schools.length ? counted(schools.length, SCHOOLS) : "لا توجد مدارس بعد"}
+              onClick={() => onNavigate({ folder: folder.key })} />
+          ) : (
+            <Tile key={folder.key} label={folder.label} meta={tileMeta(folder, inFamily(folder.key, null).length)} onClick={() => onNavigate({ folder: folder.key })} />
+          ))}
+          {unsorted.length > 0 && (
+            <Tile icon={CircleAlert} tone="warn" label="غير مصنّفة" meta={`${counted(unsorted.length, FILES)} بلا مجلد`} onClick={() => onNavigate({ folder: UNSORTED })} />
+          )}
+        </div>
+        {newFolder(null, "مجلد جديد")}
+      </>
     );
   }
 
@@ -216,6 +248,77 @@ export function FolderBrowser({ documents, schools, folders, location, onNavigat
         {actions}
       </div>
       {body}
+    </div>
+  );
+}
+
+const EVERY_SCHOOL = "يظهر المجلد في كل مدارسك.";
+
+/** A folder's name: Enter saves, Escape cancels. A refused name (e.g. taken) stays in the box with the reason. */
+function FolderName({ hint, initial = "", submitLabel, note, onSave, onClose }: {
+  hint: string; initial?: string; submitLabel: string; note?: string; onSave: (label: string) => Promise<void>; onClose: () => void;
+}) {
+  const [label, setLabel] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const clean = label.trim();
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!clean || busy) return;
+    if (clean === initial) { onClose(); return; }
+    setBusy(true);
+    setError("");
+    try { await onSave(clean); onClose(); } catch (reason) { setError(errorText(reason)); setBusy(false); }
+  };
+  return (
+    <form className="fb-name" onSubmit={submit}>
+      <div className="fb-name-row">
+        <input className="input" value={label} aria-label={hint} placeholder={hint} maxLength={200} autoFocus
+          onChange={event => setLabel(event.target.value)} onKeyDown={event => { if (event.key === "Escape") onClose(); }} />
+        <button type="submit" className="btn btn-primary" disabled={busy || !clean}>{busy && <LoaderCircle className="fb-spin" aria-hidden />}{submitLabel}</button>
+        <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>إلغاء</button>
+      </div>
+      {note && <p className="fb-hint">{note}</p>}
+      {error && <p className="field-error" role="alert">{error}</p>}
+    </form>
+  );
+}
+
+function NewFolder({ label, note, onAdd }: { label: string; note?: string; onAdd: (label: string) => Promise<void> }) {
+  const [adding, setAdding] = useState(false);
+  if (adding) return <FolderName hint="اسم المجلد" submitLabel="إضافة" note={note} onSave={onAdd} onClose={() => setAdding(false)} />;
+  return <button type="button" className="btn btn-secondary fb-new" onClick={() => setAdding(true)}><FolderPlus aria-hidden />{label}</button>;
+}
+
+/** Rename and delete, above the files of a folder she added herself. */
+function OwnFolderTools({ folder, files, everySchool, onRename, onDelete }: {
+  folder: FolderDef; files: number; everySchool: boolean; onRename: (label: string) => Promise<void>; onDelete: () => Promise<void>;
+}) {
+  const [mode, setMode] = useState<"rename" | "delete" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const remove = async () => {
+    setBusy(true);
+    setError("");
+    try { await onDelete(); } catch (reason) { setError(errorText(reason)); setBusy(false); }
+  };
+  if (mode === "rename") return <FolderName hint="الاسم الجديد" initial={folder.label} submitLabel="حفظ" onSave={onRename} onClose={() => setMode(null)} />;
+  if (mode === "delete") {
+    return (
+      <div className="fb-name">
+        <p>حذف مجلد «<bdi>{folder.label}</bdi>»{everySchool ? " من كل مدارسك" : ""}؟{files > 0 || everySchool ? " ملفاته لا تُحذف، بل تنتقل إلى «غير مصنّفة»." : ""}</p>
+        <div className="fb-links">
+          <button type="button" className="btn btn-danger btn-sm" onClick={() => void remove()} disabled={busy}>نعم، احذفيه</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setMode(null)} disabled={busy}>إلغاء</button>
+        </div>
+        {error && <p className="field-error" role="alert">{error}</p>}
+      </div>
+    );
+  }
+  return (
+    <div className="fb-links">
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMode("rename")}><Pencil aria-hidden />إعادة تسمية</button>
+      <button type="button" className="btn btn-ghost btn-sm fb-danger" onClick={() => setMode("delete")}><Trash2 aria-hidden />حذف المجلد</button>
     </div>
   );
 }

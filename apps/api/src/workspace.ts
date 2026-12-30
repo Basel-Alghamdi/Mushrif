@@ -64,6 +64,7 @@ export function folderLayout(rows: Row[]): FolderLayout {
   if (!rows.length) return DEFAULT_FOLDERS;
   const def = (row: Row): FolderDef => ({
     id: String(row.id), key: String(row.key), label: String(row.label), parent: (row.parentKey as string | null) ?? null, kind: row.kind as FolderKind,
+    ...(row.own ? { own: true } : {}),
   });
   const live = rows.filter(row => !row.deletedAt);
   const of = (scope: FolderScope) => live.filter(row => row.scope === scope).map(def);

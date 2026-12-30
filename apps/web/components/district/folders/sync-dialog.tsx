@@ -75,7 +75,7 @@ export function SyncDialog({ members, group, onDone, onClose }: Props) {
     return (
       <Dialog
         title="توحيد المجلدات"
-        description={`تصبح مجلدات كل واحدة منهن مثل مجلدات ${sourceName} تماماً: مجلداتها ومجلدات كل مدرسة.`}
+        description={`تصبح مجلدات كل واحدة منهن مثل مجلدات ${sourceName} تماماً: مجلداتها ومجلدات كل مدرسة. وتبقى المجلدات التي أضافتها كل واحدة لنفسها.`}
         onClose={onClose}
         footer={<>
           <button type="button" className="btn btn-secondary" onClick={() => setPreview(null)} disabled={busy}>رجوع</button>

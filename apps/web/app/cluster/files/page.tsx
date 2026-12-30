@@ -21,7 +21,7 @@ export default function FilesPage() {
 
 function Files() {
   const { ws, documents, notify, reload } = useMember();
-  const { uploadDocument, moveDocument, removeDocument } = useActions();
+  const { uploadDocument, moveDocument, removeDocument, editFolder } = useActions();
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname() ?? "/cluster/files";
@@ -73,6 +73,7 @@ function Files() {
       onMove={move}
       onRemove={removeDocument}
       onOpen={open}
+      onFolder={editFolder}
       noSchools={<p className="m-lead">أضيفي مدارسك من <Link href="/cluster/schools" className="m-link">مدارسي</Link> لتظهر مجلداتها هنا.</p>}
     />
   );

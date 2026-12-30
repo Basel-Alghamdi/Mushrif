@@ -1,7 +1,8 @@
 "use client";
 
-import { riyadhDate, type DocumentInfo, type DocumentPlacement } from "@rasd/schemas";
+import { riyadhDate, type DocumentInfo, type DocumentPlacement, type FolderLayout, type FolderScope } from "@rasd/schemas";
 import { api } from "../../lib/api";
+import type { OwnFolderOp } from "../files/folder-browser";
 import type { LabelValue, LeadershipRole, ProfileField, Program, School, StaffTile, VisitReport } from "../../lib/types";
 import { useMember, type Row, type SaveJob } from "./context";
 import { NOTES_FIELD } from "./model";
@@ -324,6 +325,16 @@ export function useActions() {
     }
   };
 
+  /** The folders she adds herself, beside رئيسة النطاق's. A refusal is thrown: the form that asked shows it. */
+  const editFolder = async (op: OwnFolderOp, scope: FolderScope) => {
+    const { layout } = await api.post<{ layout: FolderLayout }>("/cluster/me/folders", { scope, op });
+    update(ws => ({ ...ws, folders: layout }));
+    if (op.type === "delete") {
+      const undo = () => void editFolder({ type: "restore", key: op.key }, scope).catch(error => fail(error));
+      notify("حُذف المجلد", { actions: [{ label: "تراجع", run: undo }] });
+    } else notify({ add: "أُضيف المجلد", rename: "تغيّر اسم المجلد", restore: "عاد المجلد" }[op.type]);
+  };
+
   // ───────── التطوير المهني ─────────
   const addProgram = (label: string) => {
     const id = crypto.randomUUID();
@@ -366,7 +377,7 @@ export function useActions() {
     setProfileValue, addCustomField, removeCustomField,
     addSchool, removeSchool, setSchool, setTile, setNotes, setCustom, addCustom, removeCustom,
     setRoleField, setRoleName, addRole, removeRole, setMadrasati, setDiscipline, setEvaluation, toggleAbsence, setFullAttendance,
-    addVisit, uploadDocument, moveDocument, removeDocument,
+    addVisit, uploadDocument, moveDocument, removeDocument, editFolder,
     addProgram, setProgram, removeProgram,
   };
 }

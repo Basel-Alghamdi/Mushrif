@@ -6,7 +6,7 @@ import { FormEvent, KeyboardEvent, ReactNode, useCallback, useEffect, useId, use
 import { api, errorText, redirectIfSignedOut } from "../../../lib/api";
 import { ar, counted, firstName } from "../../../lib/format";
 import { ConfirmDialog, Dialog } from "../dialog";
-import { FILES, MEMBERS, layoutSignature, titleKey, type BulkRequest, type BulkResult, type FolderMember, type FolderOp } from "./model";
+import { FILES, MEMBERS, layoutSignature, sharedLayout, titleKey, type BulkRequest, type BulkResult, type FolderMember, type FolderOp } from "./model";
 import "./folders.css";
 
 type Props = {
@@ -134,7 +134,8 @@ export function FolderEditor({ memberIds, initial, onChanged, onClose }: Props) 
   } else if (!lead) {
     body = <p className="mp-note">لم نجد المشرفة — ربما حُذف حسابها.</p>;
   } else {
-    const layout = lead.layout;
+    // A group is edited by the folders its members share; what one of them added herself shows when she is edited alone.
+    const layout = targets.length > 1 ? sharedLayout(lead.layout) : lead.layout;
     const inSchool = scope === "school";
     const entry = schoolsEntry(layout);
     const count = (key: string) => targets.reduce((sum, member) => sum + (member.counts[scope][key] ?? 0), 0);
@@ -347,7 +348,9 @@ function FolderRow({ folder, count, first, last, busy, open, onToggle, onMove, o
         ) : (
           <button type="button" className="fe-label" onClick={onToggle} aria-expanded={open}>
             <b>{folder.label}</b>
-            {(count > 0 || schools) && <small>{schools ? "تفتح مدارسها، ولكل مدرسة مجلداتها" : counted(count, FILES)}</small>}
+            {(count > 0 || schools || folder.own) && (
+              <small>{schools ? "تفتح مدارسها، ولكل مدرسة مجلداتها" : [folder.own ? "أضافته المشرفة" : "", count > 0 ? counted(count, FILES) : ""].filter(Boolean).join(" · ")}</small>
+            )}
           </button>
         )}
         <button type="button" className="btn btn-ghost btn-icon" disabled={busy || first} onClick={() => onMove(-1)} aria-label={`تقديم «${folder.label}»`} title="تقديم">

@@ -34,10 +34,22 @@ export type SyncResult = { applied: boolean; results: SyncChange[] };
 export const MEMBERS = { one: "مشرفة واحدة", two: "مشرفتان", few: "مشرفات", many: "مشرفة" };
 export const FILES = { one: "ملف واحد", two: "ملفان", few: "ملفات", many: "ملفاً" };
 
-/** Two members have the same folders when their live folders match: keys, labels, parents, order and «مدارس المشرفة». */
+/** Her folders without those she added herself (and anything inside them): what members can have in common. */
+export function sharedLayout(layout: FolderLayout): FolderLayout {
+  const shared = <T extends FolderDef>(list: readonly T[]) => {
+    const own = new Set(list.filter(folder => folder.own).map(folder => folder.key));
+    return list.filter(folder => !folder.own && !(folder.parent && own.has(folder.parent)));
+  };
+  return { member: shared(layout.member), school: shared(layout.school), removed: layout.removed?.filter(folder => !folder.own) };
+}
+
+export const hasOwnFolders = (layout: FolderLayout) => [...layout.member, ...layout.school].some(folder => folder.own);
+
+/** Two members have the same folders when their shared live folders match: keys, labels, parents, order and «مدارس المشرفة». */
 export function layoutSignature(layout: FolderLayout) {
   const part = (list: readonly FolderDef[]) => list.map(folder => [folder.key, folder.label, folder.parent ?? "", folder.kind ?? "files"]);
-  return JSON.stringify([part(layout.member), part(layout.school)]);
+  const shared = sharedLayout(layout);
+  return JSON.stringify([part(shared.member), part(shared.school)]);
 }
 
 export const DEFAULT_SIGNATURE = layoutSignature(DEFAULT_FOLDERS);

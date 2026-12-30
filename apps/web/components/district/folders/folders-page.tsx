@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errorText, redirectIfSignedOut } from "../../../lib/api";
 import { ar, counted } from "../../../lib/format";
 import { FolderEditor } from "./folder-editor";
-import { DEFAULT_SIGNATURE, MEMBERS, layoutSignature, type FolderMember } from "./model";
+import { DEFAULT_SIGNATURE, MEMBERS, hasOwnFolders, layoutSignature, sharedLayout, type FolderMember } from "./model";
 import { SyncDialog } from "./sync-dialog";
 import "./folders.css";
 
@@ -21,7 +21,7 @@ function groupByFolders(members: FolderMember[]): Group[] {
     groups.set(signature, [...(groups.get(signature) ?? []), member]);
   }
   return [...groups]
-    .map(([signature, list]) => ({ members: list, layout: list[0].layout, isDefault: signature === DEFAULT_SIGNATURE }))
+    .map(([signature, list]) => ({ members: list, layout: sharedLayout(list[0].layout), isDefault: signature === DEFAULT_SIGNATURE }))
     .sort((a, b) => b.members.length - a.members.length || Number(b.isDefault) - Number(a.isDefault));
 }
 
@@ -110,6 +110,7 @@ function GroupCard({ group, onEdit, onSync }: { group: Group; onEdit: () => void
           <FolderList layout={layout} inSchool />
         </details>
       ) : <p className="fe-note">بدون «مدارس المشرفة»، فلا تظهر مجلدات المدارس.</p>}
+      {members.some(member => hasOwnFolders(member.layout)) && <p className="fe-note">بعض المشرفات أضفن مجلدات خاصة بهن، وتظهر في ملف كل واحدة.</p>}
       <div className="fp-actions">
         <button type="button" className="btn btn-primary btn-sm" onClick={onEdit}><Pencil aria-hidden /> {members.length > 1 ? "تعديل مجلدات المجموعة" : "تعديل مجلداتها"}</button>
         <button type="button" className="btn btn-secondary btn-sm" onClick={onSync}><FolderSync aria-hidden /> توحيد مع مجلدات مشرفة…</button>

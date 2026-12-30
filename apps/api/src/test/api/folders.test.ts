@@ -268,6 +268,72 @@ describe("ملف الإنجاز folders", () => {
     assert.equal((await sync({ fromMemberId: ids.rasha, toMemberIds: [ids.maha], scopes: ["files"] })).status, 422);
   });
 
+  test("a member adds folders of her own; رئيسة النطاق's stay hers, and sync leaves the member's own alone", async () => {
+    type Own = { key: string; layout: FolderLayout };
+    const mine = (scope: string, op: Record<string, unknown>, token = maha) => api.call<Own>("POST", "/cluster/me/folders", { scope, op }, token);
+    const othersBefore = (await foldersOf(ids.manal)).layout;
+
+    const top = await mine("member", { type: "add", label: " أفكاري " });
+    assert.equal(top.status, 200, JSON.stringify(top.error));
+    const added = top.data.layout.member.find(folder => folder.key === top.data.key)!;
+    assert.deepEqual([added.label, added.own, added.parent], ["أفكاري", true, null]);
+    const sub = await mine("member", { type: "add", label: "صور", parentKey: top.data.key });
+    const inHeads = await mine("member", { type: "add", label: "شواهدي", parentKey: "professional_development" });
+    const inSchool = await mine("school", { type: "add", label: "ملاحظاتي" });
+    for (const result of [sub, inHeads, inSchool]) assert.equal(result.status, 200, JSON.stringify(result.error));
+    assert.deepEqual((await foldersOf(ids.maha)).layout, inSchool.data.layout, "the head sees them");
+    assert.deepEqual((await foldersOf(ids.manal)).layout, othersBefore, "nobody else gets them");
+    assert.equal((await upload(maha, sub.data.key)).status, 201);
+    assert.equal((await upload(rasha, sub.data.key)).status, 422, "not a folder of another member");
+
+    // Refused: a name taken in the same place, the head's folders, the head's other edits, an unknown folder.
+    for (const [op, message] of [
+      [{ type: "add", label: "أفكاري" }, /عندك مجلد بهذا الاسم/],
+      [{ type: "add", label: "س", parentKey: sub.data.key }, /لا يمكن وضع مجلد/],
+      [{ type: "rename", key: "initiatives", label: "س" }, /من رئيسة النطاق/],
+      [{ type: "delete", key: "professional_development" }, /من رئيسة النطاق/],
+      [{ type: "delete", key: "f_0000000000" }, /لم يعد موجوداً/],
+      [{ type: "hide_schools" }, /./], [{ type: "order", parentKey: null, keys: ["schools"] }, /./], [{ type: "move", key: top.data.key, parentKey: null }, /./],
+    ] as const) {
+      const refused = await mine("member", op);
+      assert.equal(refused.status, 422, JSON.stringify(op));
+      assert.match(refused.error!.message, message);
+    }
+    assert.equal((await mine("member", { type: "add", label: "س" }, head)).status, 403);
+
+    const renamed = await mine("member", { type: "rename", key: top.data.key, label: "أفكار ومبادرات" });
+    assert.equal(renamed.data.layout.member.find(folder => folder.key === top.data.key)?.label, "أفكار ومبادرات");
+    const deleted = await mine("member", { type: "delete", key: top.data.key });
+    assert.ok(!deleted.data.layout.member.some(folder => [top.data.key, sub.data.key].includes(folder.key)));
+    const restored = await mine("member", { type: "restore", key: top.data.key });
+    assert.deepEqual(restored.data.layout.member, renamed.data.layout.member, "back with its sub-folder, in place");
+
+    // A folder of رئيسة النطاق inside hers keeps hers from being deleted.
+    const headSub = await bulk({ memberIds: [ids.maha], scope: "member", op: { type: "add", label: "من الرئيسة", parentKey: top.data.key } });
+    assert.match((await mine("member", { type: "delete", key: top.data.key })).error!.message, /أضافته رئيسة النطاق/);
+
+    // Sync away from Maha: her own folders are not copied. Sync onto Maha: they stay, one moving up when its parent goes.
+    const away = await sync({ fromMemberId: ids.maha, toMemberIds: [ids.manal] });
+    assert.equal(away.status, 200, JSON.stringify(away.error));
+    const manal = (await foldersOf(ids.manal)).layout;
+    assert.ok(![...manal.member, ...manal.school].some(folder => folder.own));
+    assert.equal(manal.member.find(folder => folder.key === headSub.data.key)?.parent, null);
+    await bulk({ memberIds: [ids.manal], scope: "member", op: { type: "delete", key: "professional_development" } });
+    const onto = await sync({ fromMemberId: ids.manal, toMemberIds: [ids.maha] });
+    assert.equal(onto.status, 200, JSON.stringify(onto.error));
+    assert.equal(onto.data.results[0].filesToUnsorted, 0, "the file in her own folder stays there");
+    const { layout } = await foldersOf(ids.maha);
+    const own = (folders: readonly FolderDef[]) => folders.filter(folder => folder.own).map(folder => [folder.label, folder.parent]);
+    assert.deepEqual(own(layout.member).sort(), [["أفكار ومبادرات", null], ["شواهدي", null], ["صور", top.data.key]].sort());
+    assert.deepEqual(own(layout.school), [["ملاحظاتي", null]]);
+
+    // Her own folder inside one رئيسة النطاق removed cannot bring that one back.
+    const inInitiatives = await mine("member", { type: "add", label: "مؤقت", parentKey: "schools_analysis" });
+    assert.equal(inInitiatives.status, 200, JSON.stringify(inInitiatives.error));
+    await bulk({ memberIds: [ids.maha], scope: "member", op: { type: "delete", key: "schools_analysis" } });
+    assert.match((await mine("member", { type: "restore", key: inInitiatives.data.key })).error!.message, /محذوف/);
+  });
+
   test("the head files a district document into a member's folder", async () => {
     const form = new FormData();
     form.append("files", new Blob(["تقرير"], { type: "text/plain" }), "تقرير.txt");

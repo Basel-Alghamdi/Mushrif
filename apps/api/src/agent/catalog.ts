@@ -546,7 +546,7 @@ const ENTRIES: CatalogEntry[] = [
     describe: describeFolderOp,
   },
   {
-    id: "folders_sync", method: "POST", path: "/district/folders/sync", label: "توحيد مجلدات مشرفات مع مجلدات مشرفة أخرى («مثل مجلدات فلانة»)", risk: "destructive", dryRun: true,
+    id: "folders_sync", method: "POST", path: "/district/folders/sync", label: "توحيد مجلدات مشرفات مع مجلدات مشرفة أخرى («مثل مجلدات فلانة»؛ المجلدات التي أضافتها المشرفة لنفسها own تبقى ولا تُنسخ)", risk: "destructive", dryRun: true,
     body: "fromMemberId*, toMemberIds* (معرّفات أو \"all\"), scopes ([member, school] افتراضياً)",
     describe: describeSync,
   },
