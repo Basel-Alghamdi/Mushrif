@@ -126,21 +126,48 @@ export const errorText = (error: unknown) => (error instanceof Error ? error.mes
 // Only these may be previewed in a tab; anything else (html, svg…) is downloaded so it can never run in our origin.
 const PREVIEWABLE = /^(application\/pdf|image\/(png|jpeg|gif|webp)|text\/(plain|csv)|audio\/)/;
 
-/** Downloads (or opens, for safe types) an authenticated file, e.g. /documents/:id/download. */
+// The names the API serves with a previewable type (SAFE_INLINE in the API): known before the file is fetched.
+const PREVIEWABLE_NAME = /\.(pdf|png|jpe?g|gif|webp|txt|csv|mp3|m4a|wav|ogg)$/i;
+
+/**
+ * The tab a file will open in. Phones (Safari above all) block a tab opened after waiting for the network, so it must be
+ * opened during the tap itself. Null when the browser refuses it: the file is then downloaded instead.
+ */
+function openWaitingTab() {
+  const tab = window.open("", "_blank");
+  if (!tab) return null;
+  try {
+    tab.opener = null;
+    tab.document.title = "جارٍ فتح الملف…";
+    tab.document.body.dir = "rtl";
+    tab.document.body.style.cssText = "font:18px system-ui;text-align:center;padding:48px 16px";
+    tab.document.body.textContent = "جارٍ فتح الملف…";
+  } catch { /* the message is optional */ }
+  return tab;
+}
+
+/** Downloads (or opens, for safe types) an authenticated file, e.g. /documents/:id/download. Call it directly from the tap. */
 export async function downloadFile(path: string, filename: string, open = false) {
-  const response = await fetch(`${API_URL}/api/v1${path}`, { headers: await authHeader() });
-  if (!response.ok) throw new ApiError("تعذّر تنزيل الملف", response.status, "DOWNLOAD");
-  const blob = await response.blob();
-  const previewable = PREVIEWABLE.test(blob.type);
-  const url = URL.createObjectURL(previewable ? blob : new Blob([blob], { type: "application/octet-stream" }));
-  if (open && previewable) window.open(url, "_blank", "noopener");
-  else {
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    link.click();
+  const tab = open && PREVIEWABLE_NAME.test(filename) ? openWaitingTab() : null; // before any await
+  try {
+    const response = await fetch(`${API_URL}/api/v1${path}`, { headers: await authHeader() });
+    if (!response.ok) throw new ApiError("تعذّر تنزيل الملف", response.status, "DOWNLOAD");
+    const blob = await response.blob();
+    const previewable = PREVIEWABLE.test(blob.type);
+    const url = URL.createObjectURL(previewable ? blob : new Blob([blob], { type: "application/octet-stream" }));
+    if (tab && !tab.closed && previewable) tab.location.replace(url);
+    else {
+      tab?.close();
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+    }
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (error) {
+    tab?.close();
+    throw error;
   }
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export async function logout() {
