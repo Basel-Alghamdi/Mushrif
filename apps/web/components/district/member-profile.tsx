@@ -1,12 +1,13 @@
 "use client";
 
-import type { DocumentInfo, KpiScope } from "@rasd/schemas";
+import { EMPTY_CARD, type DocumentInfo, type KpiScope } from "@rasd/schemas";
 import { ArrowRight, BellRing, Check, CircleAlert, Copy, Ellipsis, KeyRound, Mail, Phone, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, errorText, redirectIfSignedOut } from "../../lib/api";
-import { copyText, initialsOf, loginMessage } from "../../lib/chat/helpers";
+import { Portrait, StatementList } from "../identity/pro-card";
+import { copyText, loginMessage } from "../../lib/chat/helpers";
 import { useSendMessages } from "../../lib/send-messages";
 import { ar, counted, firstName, pct } from "../../lib/format";
 import type { MemberDetail, MemberSummary } from "../../lib/types";
@@ -66,6 +67,7 @@ function ProfileView({ memberId, detail }: { memberId: string; detail: MemberDet
   const toast = useToast();
   const file = useMemberFile(memberId, detail.workspace);
   const { workspace } = file;
+  const card = detail.card ?? EMPTY_CARD; // absent for the minute an older API still answers during a deploy
   const [summary, setSummary] = useState<MemberSummary>(detail.summary);
   // Her files arrive with the file; asked again only after a change in the documents tab.
   const [documents, setDocuments] = useState<DocumentInfo[]>(detail.documents);
@@ -112,7 +114,7 @@ function ProfileView({ memberId, detail }: { memberId: string; detail: MemberDet
 
       <section className="card mp-header">
         <div className="mp-header-main">
-          <span className="avatar avatar-lg">{initialsOf(name)}</span>
+          <Portrait name={name} photoId={card.photoId} avatarIcon={card.avatarIcon} className="is-medium" />
           <div className="mp-identity">
             <h1>{name}</h1>
             {title && <p>{title}</p>}
@@ -133,6 +135,11 @@ function ProfileView({ memberId, detail }: { memberId: string; detail: MemberDet
             ? <button className="mp-missing-link" onClick={showMissing}>ينقصها {ar(missing.length)}</button>
             : <span className="mp-complete">مكتمل ✓</span>}
         </p>
+
+        {card.quote && <p className="pc-quote mp-quote">{card.quote}</p>}
+        {(card.vision || card.mission || card.values) && (
+          <details className="mp-words"><summary>الرؤية والرسالة والقيم المهنية</summary><StatementList {...card} /></details>
+        )}
 
         <div className="mp-actions">
           <button className="btn btn-primary" onClick={() => setDialog("reminder")}><BellRing /> رسالة تذكير</button>

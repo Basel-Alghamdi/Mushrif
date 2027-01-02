@@ -11,6 +11,7 @@
     "lint": "tsc --noEmit",
     "test": "tsx --test --test-concurrency=1 \"src/test/**/*.test.ts\"",
     "db:migrate": "tsx scripts/migrate.ts",
+    "db:backup": "tsx scripts/backup.ts",
     "bootstrap:head": "tsx scripts/bootstrap-head.ts",
     "seed:roster": "tsx scripts/seed-roster.ts",
     "stack:local": "tsx src/test/support/stack.ts"

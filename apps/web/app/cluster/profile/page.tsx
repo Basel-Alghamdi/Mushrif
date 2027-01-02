@@ -1,7 +1,10 @@
 "use client";
 
 import { yearsSinceHijri } from "@rasd/schemas";
+import { ChevronLeft, Eye, Palette } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef } from "react";
+import { CardEditor } from "../../../components/identity/card-editor";
 import { useActions } from "../../../components/member/actions";
 import { useMember } from "../../../components/member/context";
 import { emptyFields, FIELD_FORMS, splitProfile, YEAR_FORMS } from "../../../components/member/model";
@@ -101,11 +104,20 @@ export default function ProfilePage() {
         )}
       </header>
 
+      <nav className="m-profile-links" aria-label="المظهر والمعاينة">
+        <Link href="/cluster/profile/appearance" className="card"><span aria-hidden><Palette /></span><b>تخصيص المظهر</b><small>الألوان والخلفية والخط والمجلدات</small><ChevronLeft className="m-chev" aria-hidden /></Link>
+        <Link href="/cluster/profile/preview" className="card"><span aria-hidden><Eye /></span><b>معاينة ملفي</b><small>كما تراه رئيسة النطاق</small><ChevronLeft className="m-chev" aria-hidden /></Link>
+      </nav>
+
+      <h2 className="m-sec">البيانات الشخصية والمهنية</h2>
       <section className="card m-form" aria-label="البيانات الأساسية">
         {render(essentials)}
       </section>
 
       <div className="m-exp-group">
+        <Expander id="card" title={<>البطاقة التعريفية <span className="m-count">(الصورة والرؤية والرسالة)</span></>}>
+          <CardEditor />
+        </Expander>
         <Expander id="extra" title={<>بيانات إضافية {extrasLeft > 0 && <span className="m-count">(باقي {ar(extrasLeft)})</span>}</>}>
           {render(extras)}
           <CustomFields fields={custom} />

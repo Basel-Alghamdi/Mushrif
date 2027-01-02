@@ -137,7 +137,8 @@ export async function prepareBucket(storage: BucketApi, name: string) {
   }
 }
 
-function ensureBucket() {
+/** The private bucket, ready (also used by images.ts). */
+export function ensureBucket() {
   bucketReady ??= prepareBucket(supabaseAdmin.storage, env.storageBucket).catch(error => { bucketReady = null; throw error; });
   return bucketReady;
 }

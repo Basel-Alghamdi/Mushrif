@@ -10,7 +10,7 @@ import { useMember } from "./context";
 const OTHER = "__other";
 
 /** A bottom sheet on phones and a centred dialog on wider screens. Escape, the scrim and X close it. */
-function Sheet({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode }) {
+export function Sheet({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {

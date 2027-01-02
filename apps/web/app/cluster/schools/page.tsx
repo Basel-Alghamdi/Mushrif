@@ -1,13 +1,17 @@
 "use client";
 
-import { ChevronLeft, LoaderCircle, Plus } from "lucide-react";
+import { ChevronLeft, LoaderCircle, Plus, School as SchoolIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { useActions } from "../../../components/member/actions";
 import { useMember } from "../../../components/member/context";
 import { KpiEntry } from "../../../components/member/kpis/member-kpis";
-import { SCHOOL_FORMS, SEP, TEACHERS_TILE, tierPill, tileOf } from "../../../components/member/model";
+import { NAME_FIELD, principalOf, roleValue, SCHOOL_FORMS, SEP, TEACHERS_TILE, tierPill, tileOf } from "../../../components/member/model";
+import { SchoolBadge } from "../../../components/member/school-look";
+import { tileColor } from "../../../components/files/folder-browser";
+import { useIdentity } from "../../../components/identity/provider";
+import type { School } from "../../../lib/types";
 import { ar, counted } from "../../../lib/format";
 
 export default function SchoolsPage() {
@@ -42,22 +46,13 @@ export default function SchoolsPage() {
 
       <KpiEntry />
 
-      {schools.length === 0 && !adding && <p className="m-lead">أضيفي مدارس عنقودك لتثبّتي غيابها وتسجّلي زياراتك.</p>}
+      {schools.length === 0 && !adding && <div className="empty"><SchoolIcon aria-hidden /><b>لا توجد مدارس بعد</b><span>أضيفي مدارس عنقودك لتثبّتي غيابها وتسجّلي زياراتك.</span></div>}
 
       {schools.length > 0 && (
         <ul className="m-school-list">
           {schools.map((school, index) => (
             <li key={school.id}>
-              <Link href={`/cluster/schools/${school.id}`} className="card m-school-card">
-                <span className="m-school-main">
-                  <b>{school.name || "مدرسة بدون اسم"}</b>
-                  <span className="m-school-meta">
-                    {[school.stage, `${ar(school.students)} طالبة`, `${ar(teachersOf(index))} معلمة`].filter(Boolean).join(SEP)}
-                  </span>
-                </span>
-                {school.tier && <span className={`pill ${tierPill(school.tier)}`}>{school.tier}</span>}
-                <ChevronLeft className="m-chev" aria-hidden />
-              </Link>
+              <SchoolCard school={school} teachers={teachersOf(index)} />
             </li>
           ))}
         </ul>
@@ -78,5 +73,24 @@ export default function SchoolsPage() {
         </button>
       )}
     </div>
+  );
+}
+
+/** One school: its picture or stage icon, its name, the principal when known, and the numbers she already entered. */
+function SchoolCard({ school, teachers }: { school: School; teachers: number }) {
+  const color = useIdentity().appearance.schools[school.id]?.color;
+  const principal = principalOf(school);
+  const principalName = principal ? roleValue(principal, NAME_FIELD).trim() : "";
+  return (
+    <Link href={`/cluster/schools/${school.id}`} className={`card m-school-card${color ? " is-colored" : ""}`} style={tileColor(color)}>
+      <SchoolBadge school={school} />
+      <span className="m-school-main">
+        <b>{school.name || "مدرسة بدون اسم"}</b>
+        {principalName && <span className="m-school-lead">المديرة: {principalName}</span>}
+        <span className="m-school-meta">{[school.stage, `${ar(school.students)} طالبة`, teachers > 0 && `${ar(teachers)} معلمة`].filter(Boolean).join(SEP)}</span>
+      </span>
+      {school.tier && <span className={`pill ${tierPill(school.tier)}`}>{school.tier}</span>}
+      <ChevronLeft className="m-chev" aria-hidden />
+    </Link>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardList, FolderOpen, Plus } from "lucide-react";
+import { ChevronDown, ClipboardCheck, ClipboardList, FileText, FolderOpen, Plus, Presentation, Target, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useMember } from "../../../components/member/context";
@@ -8,7 +8,13 @@ import { SEP } from "../../../components/member/model";
 import { useSchoolName } from "../../../components/member/today";
 import { VisitSheet } from "../../../components/member/visits";
 import { ar, relativeTime } from "../../../lib/format";
+import { dayOf, gregorianText, hijriText } from "../../../lib/identity/dates";
 import type { VisitReport } from "../../../lib/types";
+
+/** An icon for each of the platform's visit types; any type she wrote herself gets the plain one. */
+const TYPE_ICONS: Record<string, LucideIcon> = {
+  "زيارة صفية": Presentation, "زيارة إشرافية": ClipboardList, "متابعة خطة": Target, "ورشة عمل": Users, "تحقق": ClipboardCheck,
+};
 
 /** Her visits. Files (the plans among them) live in ملفاتي, each in its ملف الإنجاز folder. */
 export default function ReportsPage() {
@@ -30,22 +36,28 @@ export default function ReportsPage() {
       <p className="m-hint">الملفات صارت في «ملفاتي»، كل ملف في مجلده من ملف الإنجاز.</p>
 
       {items.length === 0 ? (
-        <p className="m-lead">زياراتك تظهر هنا.</p>
+        <div className="empty"><ClipboardList aria-hidden /><b>لا توجد تقارير بعد</b><span>سجّلي أول زيارة، وستظهر هنا مع تاريخها.</span></div>
       ) : (
-        <ul className="card m-items">
-          {items.map(visit => (
-            <li key={`v-${visit.id}`} className="m-item">
+        <ul className="m-visits">
+          {items.map(visit => {
+            const Icon = TYPE_ICONS[visit.type] ?? FileText;
+            const day = dayOf(visit.createdAt);
+            return (
+            <li key={`v-${visit.id}`} className="card m-item">
               <button type="button" className="m-item-main" onClick={() => setOpenVisit(id => (id === visit.id ? null : visit.id))}
                 aria-expanded={openVisit === visit.id}>
-                <span className="m-item-icon is-visit" aria-hidden><ClipboardList /></span>
+                <span className="m-item-icon is-visit" aria-hidden><Icon /></span>
                 <span className="m-item-text">
-                  <b>{schoolName(visit)}{SEP}{visit.type}</b>
-                  <small>{relativeTime(visit.createdAt)}</small>
+                  <b>{visit.type}</b>
+                  <span className="m-item-school">{schoolName(visit)}</span>
+                  <small>{hijriText(day)} · <bdi dir="ltr">{gregorianText(day)}</bdi> · {relativeTime(visit.createdAt)}</small>
                 </span>
+                <ChevronDown className="m-exp-chev" aria-hidden />
               </button>
               {openVisit === visit.id && <VisitDetails visit={visit} />}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
 

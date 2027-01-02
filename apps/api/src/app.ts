@@ -11,6 +11,7 @@ import { chatRoutes } from "./routes/chat.js";
 import { districtRoutes, notificationRoutes } from "./routes/district.js";
 import { documentRoutes } from "./routes/documents.js";
 import { folderRoutes } from "./routes/folders.js";
+import { identityRoutes } from "./routes/identity.js";
 import { kpiRoutes } from "./routes/kpis.js";
 import { memberRoutes } from "./routes/member.js";
 
@@ -40,6 +41,7 @@ aiRoutes(api);
 documentRoutes(api);
 folderRoutes(api);
 kpiRoutes(api);
+identityRoutes(api);
 chatRoutes(api);
 
 // Not built yet (smart import). They answer honestly instead of pretending to succeed.

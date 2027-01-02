@@ -3,8 +3,12 @@
 import type { DocumentInfo, DocumentPlacement } from "@rasd/schemas";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { LayoutGrid, List, Palette } from "lucide-react";
+import { Suspense, useState } from "react";
 import { FolderBrowser, type FolderLocation } from "../../../components/files/folder-browser";
+import { canViewHere, FileViewer } from "../../../components/identity/file-viewer";
+import { FolderLookSheet } from "../../../components/member/folder-look-sheet";
+import { useIdentity, useNotify } from "../../../components/identity/provider";
 import { useActions } from "../../../components/member/actions";
 import { useMember } from "../../../components/member/context";
 import { ApiError, downloadFile, errorText } from "../../../lib/api";
@@ -25,6 +29,10 @@ function Files() {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname() ?? "/cluster/files";
+  const { appearance, saveAppearance } = useIdentity();
+  const say = useNotify();
+  const [viewing, setViewing] = useState<DocumentInfo | null>(null);
+  const [styling, setStyling] = useState(false);
   const location: FolderLocation = { folder: params.get("f") || undefined, schoolId: params.get("s") || undefined };
 
   const navigate = (to: FolderLocation) => {
@@ -59,10 +67,14 @@ function Files() {
 
   const move = (document: DocumentInfo, placement: DocumentPlacement) => moveDocument(document, placement).catch(refolder);
 
-  const open = (document: DocumentInfo) =>
+  // Pictures (and PDFs on a computer) open in place; everything else as before.
+  const open = (document: DocumentInfo) => canViewHere(document) ? setViewing(document) : void
     downloadFile(`/attachments/${document.id}/download`, document.name, true).catch(error => notify(errorText(error), { tone: "error" }));
 
+  const view = appearance.folderView === "grid" ? "list" : "grid";
+
   return (
+    <>
     <FolderBrowser
       documents={documents}
       schools={ws.schools}
@@ -74,7 +86,19 @@ function Files() {
       onRemove={removeDocument}
       onOpen={open}
       onFolder={editFolder}
+      look={appearance}
+      actions={(
+        <span className="fb-view">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void saveAppearance({ folderView: view }).catch(error => say(errorText(error), "error"))}>
+            {view === "list" ? <List aria-hidden /> : <LayoutGrid aria-hidden />}{view === "list" ? "عرض قائمة" : "عرض مربعات"}
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setStyling(true)}><Palette aria-hidden />تخصيص</button>
+        </span>
+      )}
       noSchools={<p className="m-lead">أضيفي مدارسك من <Link href="/cluster/schools" className="m-link">مدارسي</Link> لتظهر مجلداتها هنا.</p>}
     />
+    {viewing && <FileViewer document={viewing} onClose={() => setViewing(null)} />}
+    {styling && <FolderLookSheet scope={location.schoolId ? "school" : "member"} onClose={() => setStyling(false)} />}
+    </>
   );
 }

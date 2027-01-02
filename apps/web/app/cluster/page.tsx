@@ -2,7 +2,10 @@
 
 import { Plus } from "lucide-react";
 import { useState } from "react";
+import { Announcements } from "../../components/identity/announcements";
+import { Hero } from "../../components/identity/hero";
 import { useMember } from "../../components/member/context";
+import { MemberCard } from "../../components/member/member-card";
 import { displayName } from "../../components/member/model";
 import { AbsenceCard, AttendanceCard, RecentVisits, SetupCard } from "../../components/member/today";
 import { VisitSheet } from "../../components/member/visits";
@@ -14,7 +17,9 @@ export default function TodayPage() {
 
   return (
     <div className="m-page">
-      <h1 className="m-hello">أهلاً {firstName(displayName(ws, me.name))}</h1>
+      <Hero name={firstName(displayName(ws, me.name))} />
+      <Announcements />
+      <MemberCard editable />
       <SetupCard />
       <AbsenceCard />
       <AttendanceCard />

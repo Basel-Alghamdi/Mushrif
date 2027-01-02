@@ -82,8 +82,16 @@ export function getMe(fresh = false): Promise<Me> {
   return me;
 }
 
+const listeners = new Set<(value: Me) => void>();
+/** Told each time the account is read again. Returns how to stop. */
+export function onMe(listener: (value: Me) => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
 /** Keeps who signed in (her role on this device, her account in this tab) for the next page to open at once. */
 export function rememberMe(value: Me) {
+  listeners.forEach(listener => listener(value));
   try {
     localStorage.setItem(LAST_ROLE, value.user.role);
     sessionStorage.setItem(LAST_ME, JSON.stringify(value));
@@ -168,6 +176,22 @@ export async function downloadFile(path: string, filename: string, open = false)
     tab?.close();
     throw error;
   }
+}
+
+/** A private picture (photo, cover, background…) as an object URL. The files of ملف الإنجاز use downloadFile. */
+export async function fetchImage(id: string) {
+  const response = await fetch(`${API_URL}/api/v1/images/${id}`, { headers: await authHeader() });
+  if (!response.ok) throw new ApiError("تعذّر تحميل الصورة", response.status, "DOWNLOAD");
+  return URL.createObjectURL(await response.blob());
+}
+
+/** A file's bytes as an object URL, for showing it inside the page (only the types PREVIEWABLE allows). */
+export async function fetchPreview(path: string) {
+  const response = await fetch(`${API_URL}/api/v1${path}`, { headers: await authHeader() });
+  if (!response.ok) throw new ApiError("تعذّر فتح الملف", response.status, "DOWNLOAD");
+  const blob = await response.blob();
+  if (!PREVIEWABLE.test(blob.type)) throw new ApiError("لا يمكن عرض هذا الملف داخل المنصة", 415, "PREVIEW");
+  return URL.createObjectURL(blob);
 }
 
 export async function logout() {

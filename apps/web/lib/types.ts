@@ -1,5 +1,5 @@
 // Shapes returned by the Rasd API (dates arrive as ISO strings).
-import type { DocumentInfo, EvaluationDomain, EvaluationDomainKey, FolderLayout, KpiScope, SchoolKpi } from "@rasd/schemas";
+import type { DocumentInfo, EvaluationDomain, ProfessionalCard, EvaluationDomainKey, FolderLayout, KpiScope, SchoolKpi } from "@rasd/schemas";
 
 export type LabelValue = { id: string; label: string; value: string; updatedAt: string };
 
@@ -74,6 +74,8 @@ export type MemberDetail = {
   /** Which register rows she sees (own schools / every school), and the rows that are hers. */
   kpiScope: KpiScope;
   kpis: SchoolKpi[];
+  /** رؤيتها ورسالتها وقيمها and her picture, as she filled them. */
+  card?: ProfessionalCard;
 };
 
 /** GET /member/bootstrap: everything the member app needs to open, in one request. */

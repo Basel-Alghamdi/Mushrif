@@ -305,5 +305,8 @@ export function completionPct(input: {
 // مؤشرات الأداء: the district register of school-evaluation indicators.
 export * from "./kpis";
 
+// الهوية البصرية: institutional, personal and seasonal layers, the school calendar and occasions.
+export * from "./identity";
+
 // API contracts for the agent chat, documents and accounts (type-only).
 export type * from "./contracts";

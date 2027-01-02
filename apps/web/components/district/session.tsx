@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, ReactNode, useContext, useEffect, useLayoutEffect, useState } from "react";
-import { errorText, getMe, lastMe, redirectIfSignedOut } from "../../lib/api";
+import { errorText, getMe, lastMe, onMe, redirectIfSignedOut } from "../../lib/api";
+import { Splash } from "../identity/splash";
 import { enforceSessionOnly } from "../../lib/supabase";
 import type { Me } from "../../lib/types";
 
@@ -43,6 +44,9 @@ export function HeadGuard({ children }: { children: ReactNode }) {
     return () => { cancelled = true; };
   }, []);
 
+  // Her صفة changed on «تخصيص المظهر»: every place that shows it follows.
+  useEffect(() => onMe(value => { if (value.user.role === "head") setUser(value.user); }), []);
+
   // A failed check only stops the pages when nothing was shown yet; otherwise their own requests report it.
   if (error && !user) {
     return (
@@ -54,6 +58,6 @@ export function HeadGuard({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  if (!user) return <div className="page-loading"><span className="spinner" aria-label="جارٍ التحميل" /></div>;
+  if (!user) return <Splash text="جارٍ فتح الواجهة…" />;
   return <SessionContext.Provider value={user}>{children}</SessionContext.Provider>;
 }

@@ -1,10 +1,11 @@
 "use client";
 
 import type { DocumentInfo, KpiScope, SchoolKpi } from "@rasd/schemas";
-import { X } from "lucide-react";
+import { CircleCheck, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, errorText, getMe, redirectIfSignedOut, rememberMe } from "../../lib/api";
+import { Splash } from "../identity/splash";
 import { enforceSessionOnly, supabase } from "../../lib/supabase";
 import type { Me, MemberBootstrap, VisitReport, Workspace } from "../../lib/types";
 
@@ -230,7 +231,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
       // Only the head goes to /district: a member refused here (no file) would be sent back by HeadGuard, in a loop.
       const head = error instanceof ApiError && error.code === "FORBIDDEN" && (await getMe().catch(() => null))?.user.role === "head";
       if (cancelled) return;
-      if (head) router.replace("/district");
+      if (head) router.replace("/district/home");
       else setLoadError(errorText(error));
     });
     const { data: listener } = supabase.auth.onAuthStateChange(event => { if (event === "SIGNED_OUT") router.replace("/login"); });
@@ -288,7 +289,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  if (!value) return <div className="m-boot"><span className="spinner" aria-hidden /><p>جارٍ فتح ملفك…</p></div>;
+  if (!value) return <Splash text="جارٍ فتح ملفك…" />;
 
   return (
     <MemberContext.Provider value={value}>
@@ -296,6 +297,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
       {toast && (
         <div key={toast.id} className={`toast m-toast m-toast-${toast.tone}${toast.actions?.length ? " has-actions" : ""}`}
           role={toast.tone === "error" ? "alert" : "status"} aria-live="polite">
+          {toast.tone === "ok" && <CircleCheck className="m-toast-mark" aria-hidden />}
           <span className="m-toast-text">{toast.text}</span>
           {toast.actions?.map(action => (
             <button key={action.label} type="button" onClick={() => { setToast(null); action.run(); }}>{action.label}</button>

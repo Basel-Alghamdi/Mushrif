@@ -3,10 +3,13 @@
 import { ClipboardList, FolderOpen, House, School, UserRound, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ReactNode, useEffect } from "react";
+import { ReactNode, useCallback, useEffect } from "react";
 import { BrandMark } from "../brand/brand-mark";
+import { Letterhead, LetterheadStrip, MinistryLogo } from "../identity/letterhead";
+import { Portrait } from "../identity/pro-card";
+import { NotifyContext, useIdentity } from "../identity/provider";
 import { useMember } from "./context";
-import { displayName, initialsOf } from "./model";
+import { displayName } from "./model";
 import { SaveIndicator } from "./ui";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
@@ -24,7 +27,9 @@ const isActive = (pathname: string, href: string) =>
 
 export function MemberShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/cluster";
-  const { me, ws, saveState, retry, flush } = useMember();
+  const { me, ws, saveState, retry, flush, notify } = useMember();
+  const { institution, card } = useIdentity().identity;
+  const say = useCallback((text: string, tone: "ok" | "error" = "ok") => notify(text, { tone }), [notify]);
   const name = displayName(ws, me.name);
 
   // Leaving a box sends what she typed right away (the pause timer is only for while she is still typing).
@@ -35,13 +40,17 @@ export function MemberShell({ children }: { children: ReactNode }) {
   }, [flush]);
 
   return (
+    <NotifyContext.Provider value={say}>
     <div className="m-shell">
       <header className="m-top">
         <Link href="/cluster" className="m-brand" aria-label="رَصد — اليوم">
           <BrandMark className="m-brand-mark" />
           <span className="m-brand-name">رَصد</span>
         </Link>
-        <SaveIndicator state={saveState} onRetry={retry} />
+        <span className="m-top-end">
+          <SaveIndicator state={saveState} onRetry={retry} />
+          {pathname !== "/cluster" && <MinistryLogo institution={institution} className="lh-mini" />}
+        </span>
       </header>
 
       <aside className="m-side" aria-label="القائمة">
@@ -54,7 +63,7 @@ export function MemberShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <div className="m-side-user">
-          <i className="avatar avatar-sm" aria-hidden>{initialsOf(name)}</i>
+          <Portrait name={name} photoId={card.photoId} avatarIcon={card.avatarIcon} className="is-small" />
           <span>
             <b>{name}</b>
             <small dir="ltr">{me.email}</small>
@@ -62,7 +71,10 @@ export function MemberShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <main className="m-main" id="main">{children}</main>
+      <main className="m-main" id="main">
+        {pathname === "/cluster" ? <Letterhead /> : <LetterheadStrip />}
+        {children}
+      </main>
 
       <nav className="m-tabs" aria-label="التنقل">
         {NAV.map(item => (
@@ -74,5 +86,6 @@ export function MemberShell({ children }: { children: ReactNode }) {
         ))}
       </nav>
     </div>
+    </NotifyContext.Provider>
   );
 }

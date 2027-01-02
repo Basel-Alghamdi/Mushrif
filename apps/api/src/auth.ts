@@ -18,6 +18,8 @@ export type Actor = {
   title: string;
   clusterId: string | null;
   clusterLabel: string;
+  /** مسؤول النظام: manages the platform's identity. Says nothing about members' files. */
+  platformAdmin: boolean;
 };
 export type AppEnv = { Variables: { actor: Actor; source: ChangeSource; ip: string | null } };
 
@@ -60,7 +62,7 @@ export async function loadActor(userId: string): Promise<ActorRow | null> {
   if (cached && cached.expires > Date.now()) return cached.row;
   const started = forgets;
   const [row] = await sql`
-    select p.id, p.role, p.district_id, p.name, p.email, p.phone, p.title, p.activated_at, p.sessions_valid_after, p.deleted_at,
+    select p.id, p.role, p.district_id, p.name, p.email, p.phone, p.title, p.activated_at, p.sessions_valid_after, p.deleted_at, p.platform_admin,
       c.id as cluster_id, coalesce(c.label, '') as cluster_label
     from profiles p left join clusters c on c.member_id = p.id
     where p.id = ${userId}`;
@@ -105,6 +107,13 @@ export function requireMember(c: Context<AppEnv>): MemberActor {
   const actor = c.get("actor");
   if (actor.role !== "member" || !actor.clusterId) throw forbidden("هذه العملية متاحة لعضوة الفريق على ملفها فقط");
   return actor as MemberActor;
+}
+
+/** The head's or her deputy's account that also manages the platform's identity (مسؤول النظام). */
+export function requireAdmin(c: Context<AppEnv>): Actor {
+  const actor = requireHead(c);
+  if (!actor.platformAdmin) throw forbidden("هذه العملية متاحة لمسؤول النظام فقط");
+  return actor;
 }
 
 export function requireHead(c: Context<AppEnv>): Actor {

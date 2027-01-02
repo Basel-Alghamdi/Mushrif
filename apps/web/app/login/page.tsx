@@ -4,11 +4,13 @@ import type { AuthCheckResult } from "@rasd/schemas";
 import { Eye, EyeOff, Info, LoaderCircle, Lock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { BrandMark } from "../../components/brand/brand-mark";
+import { MinistryLogo, PlatformLogo } from "../../components/identity/letterhead";
+import { Splash } from "../../components/identity/splash";
 import { api, ApiError, errorText, getMe, lastRole } from "../../lib/api";
 import { ar, firstName } from "../../lib/format";
 import { enforceSessionOnly, rememberDevice, supabase, supabaseConfigured } from "../../lib/supabase";
 import type { Me } from "../../lib/types";
+import { DEFAULT_LETTERHEAD, type Institution } from "@rasd/schemas";
 import "./login.css";
 
 type Step = "email" | "password" | "activate";
@@ -16,7 +18,7 @@ type Step = "email" | "password" | "activate";
 const MIN_PASSWORD = 8; // also enforced by the API
 const LAST_EMAIL = "rasd:lastEmail";
 const LAST_NAME = "rasd:lastName"; // remembered on this device after she signs in (the API never reveals names)
-const homeFor = (role: Me["user"]["role"]) => (role === "head" ? "/district" : "/cluster");
+const homeFor = (role: Me["user"]["role"]) => (role === "head" ? "/district/home" : "/cluster");
 
 const readLastEmail = () => { try { return localStorage.getItem(LAST_EMAIL) ?? ""; } catch { return ""; } };
 const saveLastEmail = (email: string) => { try { localStorage.setItem(LAST_EMAIL, email); } catch { /* private mode */ } };
@@ -45,7 +47,7 @@ export default function LoginPage() {
   // Signed in already → her home. Otherwise, if this device remembers her email, open straight on the password step.
   useEffect(() => {
     // Her home is the next page either way: load it while she types.
-    router.prefetch("/district");
+    router.prefetch("/district/home");
     router.prefetch("/cluster");
     const resume = async () => {
       const last = readLastEmail();
@@ -184,31 +186,39 @@ export default function LoginPage() {
 
   const first = firstName(name || "");
 
+  // The letterhead as the admin last set it; the built-in one shows until (or unless) it arrives.
+  const [institution, setInstitution] = useState<Institution>({ lines: DEFAULT_LETTERHEAD, ministryLogoId: null, platformLogoId: null });
+  useEffect(() => { api<Institution>("/public/identity", { auth: false }).then(setInstitution, () => {}); }, []);
+
+  if (checking) return <Splash text="جارٍ التحقق…" />;
+
   return (
     <main className="lg">
       <aside className="lg-panel">
         <div className="lg-panel-inner">
-          <div className="lg-brand lg-brand-light">
-            <BrandMark className="lg-mark" />
-            <b>رَصد</b>
+          <div className="lg-official">
+            <MinistryLogo institution={institution} onDark />
+            <p>{institution.lines.map((line, index) => <span key={index}>{line}</span>)}</p>
           </div>
-          <h2>مساحة واحدة للفريق التنفيذي</h2>
-          <p>المشرفات يحدّثن ملفاتهن ومدارسهن، ورئيسة النطاق تتابع كل شيء وتسأل المساعد الذكي عنه.</p>
+          <div className="lg-about">
+            <span className="lg-mark"><PlatformLogo institution={institution} /></span>
+            <div><h2>رَصد</h2><p>منصة الملفات الإشرافية: مكان واحد لملف كل عضوة ومدارسها وتقاريرها.</p></div>
+          </div>
         </div>
       </aside>
 
       <section className="lg-main">
         <div className="lg-card">
-          <div className="lg-brand">
-            <BrandMark className="lg-mark" />
-            <b>رَصد</b>
+          <div className="lg-head">
+            <MinistryLogo institution={institution} />
+            <i aria-hidden />
+            <PlatformLogo institution={institution} />
+            <div><b>رَصد</b><small>منصة الملفات الإشرافية</small></div>
           </div>
 
           {!supabaseConfigured && <p className="lg-error" role="alert">إعدادات الدخول غير مكتملة على هذا الخادم.</p>}
 
-          {checking ? (
-            <div className="lg-checking"><span className="spinner" aria-hidden />جارٍ التحقق…</div>
-          ) : step === "email" ? (
+          {step === "email" ? (
             <form onSubmit={checkEmail} noValidate>
               <div className="lg-title">
                 <h1>تسجيل الدخول</h1>
@@ -286,6 +296,7 @@ export default function LoginPage() {
             </form>
           )}
         </div>
+        <p className="lg-foot">{institution.lines.slice(1).join(" · ")}</p>
       </section>
     </main>
   );

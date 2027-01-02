@@ -1,15 +1,18 @@
 "use client";
 
 import type { Conversation } from "@rasd/schemas";
-import { ChartColumn, Ellipsis, FolderTree, LogOut, Pencil, Search, SquarePen, Trash2, Users, X } from "lucide-react";
+import { ChartColumn, Ellipsis, FolderTree, House, LogOut, Palette, Pencil, Search, SlidersHorizontal, SquarePen, Trash2, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { logout } from "../../lib/api";
 import { BrandMark } from "../brand/brand-mark";
 import { useChat } from "../../lib/chat/chat-context";
-import { groupConversations, initialsOf } from "../../lib/chat/helpers";
+import { groupConversations } from "../../lib/chat/helpers";
 import { ConfirmDialog } from "./dialog";
+import { MinistryLogo } from "../identity/letterhead";
+import { Portrait } from "../identity/pro-card";
+import { useIdentity } from "../identity/provider";
 import { useHead } from "./session";
 import { useToast } from "./toast";
 
@@ -19,6 +22,7 @@ export function Sidebar({ onNavigate, onClose }: SidebarProps) {
   const pathname = usePathname();
   const head = useHead();
   const { conversations, conversationsLoaded } = useChat();
+  const { institution, card, admin } = useIdentity().identity;
   const [query, setQuery] = useState("");
 
   const groups = useMemo(() => {
@@ -38,6 +42,8 @@ export function Sidebar({ onNavigate, onClose }: SidebarProps) {
         <div className="d-brand">
           <BrandMark className="d-brand-tile" />
           <b>رَصد</b>
+          <i aria-hidden />
+          <MinistryLogo institution={institution} className="lh-mini" />
         </div>
         <button className="btn btn-ghost btn-icon d-side-close" onClick={onClose} aria-label="إغلاق القائمة"><X /></button>
       </div>
@@ -47,6 +53,9 @@ export function Sidebar({ onNavigate, onClose }: SidebarProps) {
       </Link>
 
       <nav className="d-nav" aria-label="الأقسام">
+        <Link href="/district/home" className={`d-nav-item ${pathname === "/district/home" ? "is-active" : ""}`} onClick={onNavigate} aria-current={pathname === "/district/home" ? "page" : undefined}>
+          <House /> الواجهة القيادية
+        </Link>
         <Link href="/district/team" className={`d-nav-item ${onTeam ? "is-active" : ""}`} onClick={onNavigate} aria-current={onTeam ? "page" : undefined}>
           <Users /> الفريق والأرقام
         </Link>
@@ -56,6 +65,11 @@ export function Sidebar({ onNavigate, onClose }: SidebarProps) {
         <Link href="/district/folders" className={`d-nav-item ${onFolders ? "is-active" : ""}`} onClick={onNavigate} aria-current={onFolders ? "page" : undefined}>
           <FolderTree /> مجلدات ملف الإنجاز
         </Link>
+        {admin && (
+          <Link href="/district/identity" className={`d-nav-item ${pathname === "/district/identity" ? "is-active" : ""}`} onClick={onNavigate} aria-current={pathname === "/district/identity" ? "page" : undefined}>
+            <SlidersHorizontal /> إدارة الهوية
+          </Link>
+        )}
       </nav>
 
       <label className="d-search">
@@ -83,11 +97,12 @@ export function Sidebar({ onNavigate, onClose }: SidebarProps) {
       </div>
 
       <footer className="d-side-foot">
-        <span className="avatar avatar-head">{initialsOf(head.name)}</span>
+        <Portrait name={head.name} photoId={card.photoId} avatarIcon={card.avatarIcon} className="is-small" />
         <div className="d-side-user">
           <b>{head.name}</b>
           <small>{head.title || "رئيسة النطاق"}</small>
         </div>
+        <Link href="/district/appearance" className="btn btn-ghost btn-icon" onClick={onNavigate} aria-label="تخصيص المظهر" title="تخصيص المظهر"><Palette /></Link>
         <button className="btn btn-ghost btn-icon" onClick={() => void logout()} aria-label="تسجيل الخروج" title="تسجيل الخروج"><LogOut /></button>
       </footer>
     </div>

@@ -5,16 +5,17 @@
 // folders open sub-folders (e.g. النموذج الإشرافي → خطة التحسين) and may still hold files of their own. A file the tree
 // cannot reach (never filed, its folder removed, its school deleted) waits in «غير مصنّفة» until it is moved.
 import {
-  folderFamily, folderLabel, folderParent, folderTitle, isFileFolder, schoolsEntry, subfoldersOf, topFolders,
-  type DocumentInfo, type DocumentKind, type DocumentPlacement, type FolderDef, type FolderLayout, type FolderScope,
+  folderFamily, folderId, folderLabel, folderListId, folderParent, folderTitle, inHerOrder, isFileFolder, schoolsEntry, subfoldersOf, topFolders,
+  type Appearance, type DocumentInfo, type DocumentKind, type DocumentPlacement, type FolderDef, type FolderLayout, type FolderScope,
 } from "@rasd/schemas";
 import {
   ChevronLeft, CircleAlert, File, FileAudio, FileImage, FileSpreadsheet, FileText, Folder, FolderInput, FolderOpen, FolderPlus,
-  LoaderCircle, Pencil, School, Trash2, Upload, type LucideIcon,
+  LoaderCircle, Pencil, Pin, School, Trash2, Upload, type LucideIcon,
 } from "lucide-react";
-import { DragEvent, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { CSSProperties, DragEvent, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { errorText } from "../../lib/api";
 import { counted, relativeTime } from "../../lib/format";
+import { ICONS } from "../identity/icons";
 
 /** {} = her folders · {folder: <«مدارس المشرفة» key>} = her schools · {schoolId} = a school · + folder = a folder · {folder: "unsorted"}. */
 export type FolderLocation = { folder?: string; schoolId?: string };
@@ -43,6 +44,8 @@ type Props = {
   onFolder?: (op: OwnFolderOp, scope: FolderScope) => Promise<void>;
   /** Beside the path (the head's «تعديل المجلدات»). */
   actions?: ReactNode;
+  /** How she chose to see her folders (colours, icons, order, pins, list or squares). The head sees the standard look. */
+  look?: Pick<Appearance, "folders" | "schools" | "order" | "pins" | "folderView" | "cardSize">;
 };
 
 const FILES = { one: "ملف واحد", two: "ملفان", few: "ملفات", many: "ملفاً" };
@@ -102,7 +105,7 @@ function useCanDrop() {
   return can;
 }
 
-export function FolderBrowser({ documents, schools, folders, location, onNavigate, onUpload, onMove, onRemove, onOpen, onFolder, noSchools, actions }: Props) {
+export function FolderBrowser({ documents, schools, folders, location, onNavigate, onUpload, onMove, onRemove, onOpen, onFolder, noSchools, actions, look }: Props) {
   const schoolIds = useMemo(() => new Set(schools.map(school => school.id)), [schools]);
   const list = documents ?? [];
   const unsorted = list.filter(document => !isSorted(document, folders, schoolIds));
@@ -131,8 +134,32 @@ export function FolderBrowser({ documents, schools, folders, location, onNavigat
   }
 
   const scope: FolderScope = inSchools ? "school" : "member";
-  /** «٣ ملفات», and who added the folder when it is not one of رئيسة النطاق's. */
-  const tileMeta = (folder: FolderDef, files: number) => [filesCount(files), folder.own ? (onFolder ? "أضفتِه أنتِ" : "أضافته المشرفة") : ""].filter(Boolean).join(" · ");
+  /** «٣ ملفات», when the last one came, and who added the folder when it is not one of رئيسة النطاق's. */
+  const tileMeta = (folder: FolderDef, files: DocumentInfo[]) =>
+    [filesCount(files.length), lastUpdate(files), folder.own ? (onFolder ? "أضفتِه أنتِ" : "أضافته المشرفة") : ""].filter(Boolean).join(" · ");
+  const grid = `fb-grid is-${look?.folderView ?? "grid"} is-${look?.cardSize ?? "m"}`;
+  /** A list in her order, her pinned folders first. */
+  const arrange = (items: readonly FolderDef[], parent: string | null) => {
+    if (!look) return [...items];
+    const ordered = inHerOrder(items, look.order[folderListId(scope, parent)]);
+    const pinned = (folder: FolderDef) => look.pins.includes(folderId(scope, folder.key));
+    return [...ordered.filter(pinned), ...ordered.filter(folder => !pinned(folder))];
+  };
+  const folderTile = (folder: FolderDef, files: DocumentInfo[], title = folder.label) => {
+    const own = look?.folders[folderId(scope, folder.key)];
+    return (
+      <Tile key={folder.key} label={title} meta={tileMeta(folder, files)} color={own?.color} icon={own?.icon ? ICONS[own.icon] : undefined}
+        pinned={look?.pins.includes(folderId(scope, folder.key))} onClick={() => onNavigate({ schoolId: location.schoolId, folder: folder.key })} />
+    );
+  };
+  /** Her pinned sub-folders, one tap away from the first page of her folders or of a school. */
+  const favourites = (look?.pins ?? []).flatMap(id => folders[scope].filter(folder => folder.parent && folderId(scope, folder.key) === id && isFileFolder(folders, folder.key, inSchools)));
+  const favouriteTiles = favourites.length > 0 && (
+    <section className="fb-fav" aria-label="المجلدات المفضلة">
+      <h2><Pin aria-hidden />المفضلة</h2>
+      <div className={grid}>{favourites.map(folder => folderTile(folder, inFolder(folder.key, location.schoolId ?? null), folderTitle(folders, folder.key, inSchools)))}</div>
+    </section>
+  );
   const newFolder = (parentKey: string | null, label: string, note?: string) => onFolder && (
     <NewFolder key={`${scope}|${parentKey ?? ""}`} label={label} note={note} onAdd={name => onFolder({ type: "add", label: name, parentKey }, scope)} />
   );
@@ -150,7 +177,7 @@ export function FolderBrowser({ documents, schools, folders, location, onNavigat
 
   let body: ReactNode;
   if (documents === null) {
-    body = <div className="fb-grid">{[0, 1, 2, 3].map(index => <i key={index} className="skeleton fb-skeleton" />)}</div>;
+    body = <div className={grid}>{[0, 1, 2, 3].map(index => <i key={index} className="skeleton fb-skeleton" />)}</div>;
   } else if (location.folder === UNSORTED) {
     body = (
       <>
@@ -180,12 +207,7 @@ export function FolderBrowser({ documents, schools, folders, location, onNavigat
             }} />
         )}
         {subfolders.length > 0 && (
-          <div className="fb-grid">
-            {subfolders.map(folder => (
-              <Tile key={folder.key} label={folder.label} meta={tileMeta(folder, inFolder(folder.key, placement.schoolId).length)}
-                onClick={() => onNavigate({ schoolId: location.schoolId, folder: folder.key })} />
-            ))}
-          </div>
+          <div className={grid}>{arrange(subfolders, folder.key).map(item => folderTile(item, inFolder(item.key, placement.schoolId)))}</div>
         )}
         {!folder.parent && newFolder(folder.key, "مجلد فرعي جديد", inSchools ? EVERY_SCHOOL : undefined)}
         <FolderFiles placement={placement} documents={inFolder(placement.folder, placement.schoolId)} layout={folders} schools={schools}
@@ -195,33 +217,33 @@ export function FolderBrowser({ documents, schools, folders, location, onNavigat
   } else if (inSchools) {
     body = (
       <>
-        <div className="fb-grid">
-          {topFolders(folders, true).map(folder => (
-            <Tile key={folder.key} label={folder.label} meta={tileMeta(folder, inFamily(folder.key, location.schoolId!).length)}
-              onClick={() => onNavigate({ schoolId: location.schoolId, folder: folder.key })} />
-          ))}
-        </div>
+        {favouriteTiles}
+        <div className={grid}>{arrange(topFolders(folders, true), null).map(folder => folderTile(folder, inFamily(folder.key, location.schoolId!)))}</div>
         {newFolder(null, "مجلد جديد", EVERY_SCHOOL)}
       </>
     );
   } else if (location.folder) { // her «مدارس المشرفة»
     body = schools.length ? (
-      <div className="fb-grid">
+      <div className={grid}>
         {schools.map(item => (
-          <Tile key={item.id} icon={School} label={schoolName(item)} meta={filesCount(inSchool(item.id).length)} onClick={() => onNavigate({ schoolId: item.id })} />
+          <Tile key={item.id} icon={School} color={look?.schools[item.id]?.color} label={schoolName(item)}
+            meta={[filesCount(inSchool(item.id).length), lastUpdate(inSchool(item.id))].filter(Boolean).join(" · ")} onClick={() => onNavigate({ schoolId: item.id })} />
         ))}
       </div>
     ) : (noSchools ?? <p className="fb-note">لا توجد مدارس بعد.</p>);
   } else {
     body = (
       <>
-        <div className="fb-grid">
-          {topFolders(folders, false).map(folder => folder === entry ? (
-            <Tile key={folder.key} icon={School} label={folder.label} meta={schools.length ? counted(schools.length, SCHOOLS) : "لا توجد مدارس بعد"}
-              onClick={() => onNavigate({ folder: folder.key })} />
-          ) : (
-            <Tile key={folder.key} label={folder.label} meta={tileMeta(folder, inFamily(folder.key, null).length)} onClick={() => onNavigate({ folder: folder.key })} />
-          ))}
+        {favouriteTiles}
+        <div className={grid}>
+          {arrange(topFolders(folders, false), null).map(folder => {
+            if (folder !== entry) return folderTile(folder, inFamily(folder.key, null));
+            const own = look?.folders[folderId("member", folder.key)];
+            return (
+              <Tile key={folder.key} icon={own?.icon ? ICONS[own.icon] : School} color={own?.color} pinned={look?.pins.includes(folderId("member", folder.key))} label={folder.label}
+                meta={schools.length ? counted(schools.length, SCHOOLS) : "لا توجد مدارس بعد"} onClick={() => onNavigate({ folder: folder.key })} />
+            );
+          })}
           {unsorted.length > 0 && (
             <Tile icon={CircleAlert} tone="warn" label="غير مصنّفة" meta={`${counted(unsorted.length, FILES)} بلا مجلد`} onClick={() => onNavigate({ folder: UNSORTED })} />
           )}
@@ -247,7 +269,8 @@ export function FolderBrowser({ documents, schools, folders, location, onNavigat
         </nav>
         {actions}
       </div>
-      {body}
+      {/* Each place opens with a short fade. */}
+      <div key={`${location.schoolId ?? ""}|${location.folder ?? ""}`} className="fb-body">{body}</div>
     </div>
   );
 }
@@ -344,11 +367,23 @@ function UnsortedFiles({ documents, ...actions }: FileActions & { documents: Doc
   );
 }
 
-function Tile({ label, meta, onClick, icon: Icon = Folder, tone }: { label: string; meta: string; onClick: () => void; icon?: LucideIcon; tone?: "warn" }) {
+/** «آخر تحديث أمس»: when the newest of these files came ("" for none). */
+function lastUpdate(files: DocumentInfo[]) {
+  const latest = files.reduce((newest, file) => (file.createdAt > newest ? file.createdAt : newest), "");
+  return latest ? `آخر تحديث ${relativeTime(latest)}` : "";
+}
+
+/** A folder's own colour on its tile (globals.css mixes it with the page, light or dark). */
+export const tileColor = (color?: string) => (color ? { "--tile": color } as CSSProperties : undefined);
+
+function Tile({ label, meta, onClick, icon: Icon = Folder, tone, color, pinned }: {
+  label: string; meta: string; onClick: () => void; icon?: LucideIcon; tone?: "warn"; color?: string; pinned?: boolean;
+}) {
   return (
-    <button type="button" className={`fb-tile${tone ? ` is-${tone}` : ""}`} onClick={onClick}>
+    <button type="button" className={`fb-tile${tone ? ` is-${tone}` : ""}${color ? " is-colored" : ""}`} style={tileColor(color)} onClick={onClick} title={label}>
       <span className="fb-tile-icon" aria-hidden><Icon /></span>
       <span className="fb-tile-text"><b>{label}</b><small>{meta}</small></span>
+      {pinned && <Pin className="fb-tile-pin" aria-label="مثبّت" />}
       <ChevronLeft className="fb-tile-go" aria-hidden />
     </button>
   );
@@ -388,23 +423,23 @@ function FolderFiles({ placement, documents, onUpload, empty, ...actions }: File
         <button type="button" className="btn btn-primary" onClick={() => input.current?.click()} disabled={busy}>
           {busy ? <LoaderCircle className="fb-spin" aria-hidden /> : <Upload aria-hidden />}{busy ? "جارٍ الرفع…" : "ارفعي ملفاً هنا"}
         </button>
-        <span className="fb-hint">PDF أو Word أو Excel أو صورة · حتى ٢٥ ميغابايت{canDrop ? " · أو اسحبي الملفات إلى هنا" : ""}</span>
+        <span className="fb-hint">{canDrop ? "اسحبي الملفات إلى هنا، أو اختاريها. " : ""}PDF أو Word أو Excel أو صورة · حتى ٢٥ ميغابايت</span>
         <input ref={input} type="file" multiple accept={ACCEPT} hidden onChange={event => void upload(Array.from(event.target.files ?? []))} />
       </div>
       {error && <p className="field-error" role="alert">{error}</p>}
-      <FileList documents={documents} {...actions} empty={empty ? "افتحي المجلد المناسب أعلاه، أو ارفعي هنا ملفاً عاماً." : "المجلد فارغ — ارفعي أول ملف."} />
+      <FileList documents={documents} {...actions} empty={empty ? "افتحي المجلد المناسب أعلاه، أو ارفعي هنا ملفاً عاماً." : "المجلد فارغ — ارفعي أول ملف."} art={!empty} />
     </div>
   );
 }
 
 /** `place`: where each file was (shown in «غير مصنّفة»). */
-function FileList({ documents, layout, schools, onMove, onRemove, onOpen, empty, place }: FileActions & {
-  documents: DocumentInfo[]; empty: string; place?: (document: DocumentInfo) => string;
+function FileList({ documents, layout, schools, onMove, onRemove, onOpen, empty, place, art }: FileActions & {
+  documents: DocumentInfo[]; empty: string; art?: boolean; place?: (document: DocumentInfo) => string;
 }) {
   const [moving, setMoving] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [error, setError] = useState("");
-  if (!documents.length) return <p className="fb-note">{empty}</p>;
+  if (!documents.length) return art ? <div className="empty"><FolderOpen aria-hidden /><span>{empty}</span></div> : <p className="fb-note">{empty}</p>;
 
   const run = async (job: () => Promise<void>) => {
     setError("");
@@ -425,7 +460,7 @@ function FileList({ documents, layout, schools, onMove, onRemove, onOpen, empty,
                 <button type="button" className="fb-file-open" onClick={() => onOpen(item)}>
                   <span className={`fb-file-icon is-${item.kind}`} aria-hidden><Icon /></span>
                   <span className="fb-file-text">
-                    <bdi>{item.name}</bdi><small>{meta}</small>
+                    <bdi title={item.name}>{item.name}</bdi><small>{meta}</small>
                     {was && <small className="fb-file-was">كانت في: {was}</small>}
                   </span>
                 </button>

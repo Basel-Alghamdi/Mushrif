@@ -11,6 +11,7 @@ import { documentsForCluster, toDocumentInfo } from "../documents.js";
 import { emailConfigured, messageEmail, sendEmails } from "../email.js";
 import { env } from "../env.js";
 import { ApiError, invalid, ok } from "../errors.js";
+import { cardOf } from "../identity.js";
 import { kpisForMember } from "../kpis.js";
 import { memberInDistrict } from "../ownership.js";
 import { cleanText, isUuid, normalizeEmail, parseDate, readBody } from "../parse.js";
@@ -79,7 +80,7 @@ const entityLabels: Record<string, string> = {
   section_field: "قسم مخصص", school_field_overrides: "تخصيص حقول المدرسة", cluster: "ملف العنقود", evaluation_indicators: "التقويم المدرسي",
   madrasati_indicators: "مؤشرات مدرستي", discipline_indicators: "مؤشرات الانضباط", discipline_support_plan: "خطة دعم الانضباط",
   absence_confirmation: "تثبيت الغياب", visit_report: "تقرير زيارة", plan: "الخطط", daily_submission: "تحديث اليوم",
-  invitation: "الانضمام", member_contact: "بيانات التواصل", reminder: "تذكير", document: "الملفات", member: "الحساب", account: "الحساب",
+  invitation: "الانضمام", member_contact: "بيانات التواصل", reminder: "تذكير", document: "الملفات", professional_card: "البطاقة التعريفية", member: "الحساب", account: "الحساب",
 };
 const actionLabels: Record<string, string> = {
   create: "إضافة", update: "تعديل", delete: "حذف", restore: "استعادة", reorder: "إعادة ترتيب", absence_toggle: "تحديث",
@@ -207,17 +208,18 @@ export function districtRoutes(app: Hono<AppEnv>) {
   app.get("/district/members/:id", async c => {
     const head = requireHead(c);
     const clusterId = await memberInDistrict(sql, head, c.req.param("id"));
-    const [deadline, workspaces, , documents, kpis] = await Promise.all([
+    const [deadline, workspaces, , documents, kpis, card] = await Promise.all([
       districtDeadline(sql, head.districtId),
       loadWorkspaces(sql, [clusterId]),
       audit(c, sql, { action: "read_pii", entity: "cluster", entityId: clusterId, clusterId }),
       documentsForCluster(sql, clusterId),
       kpisForMember(sql, clusterId),
+      cardOf(sql, c.req.param("id")),
     ]);
     const workspace = workspaces.get(clusterId)!;
     return c.json(ok({
       summary: memberSummary(workspace, deadline), phone: workspace.cluster.memberPhone, workspace,
-      documents: documents.map(toDocumentInfo), kpiScope: kpis.kpiScope, kpis: kpis.rows,
+      documents: documents.map(toDocumentInfo), kpiScope: kpis.kpiScope, kpis: kpis.rows, card,
     }));
   });
 

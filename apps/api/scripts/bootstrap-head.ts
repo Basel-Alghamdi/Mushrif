@@ -34,7 +34,7 @@ try {
     }
     await sql.begin(async tx => {
       const [district] = await tx`insert into districts ${tx({ name: districtName })} returning id`;
-      await tx`insert into profiles ${tx({ id: user!.id, districtId: district.id, role: "head", name, email, activatedAt: new Date() })}`;
+      await tx`insert into profiles ${tx({ id: user!.id, districtId: district.id, role: "head", platformAdmin: true, name, email, activatedAt: new Date() })}`;
     });
     console.log(`created district "${districtName}" with head ${name} <${email}>`);
   }

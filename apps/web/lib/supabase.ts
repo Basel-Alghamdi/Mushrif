@@ -36,6 +36,7 @@ export async function enforceSessionOnly() {
 
 export async function signOut() {
   await supabase.auth.signOut().catch(() => {});
-  try { localStorage.removeItem(SESSION_ONLY); } catch { /* ignore */ }
+  // Her look leaves with her: the next person on this device starts from the platform's own.
+  try { localStorage.removeItem(SESSION_ONLY); localStorage.removeItem("rasd:look"); } catch { /* ignore */ }
   window.location.replace("/login");
 }
